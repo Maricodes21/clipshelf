@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#f6f5f0">
+  <title>ClipShelf — Keep the good part</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23de532e'/%3E%3Cpath d='M12 8l13 8-13 8z' fill='white'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="ClipShelf home"><span class="brand-mark" aria-hidden="true">▶</span>ClipShelf<span class="local-badge">LOCAL</span></a>
+    <span class="connection" id="connection"><i></i>Connecting…</span>
+  </header>
+  <main>
+    <section class="page-title"><div><p class="eyebrow">YOUR PERSONAL CUTTING ROOM</p><h1>Keep the good part<span>.</span></h1><p class="subtitle">A whole video. A favorite moment. Just the audio.</p></div><div class="supported" aria-label="Supported platforms"><span><b class="yt">▶</b>YouTube</span><span><b>♪</b>TikTok</span><span><b class="ig">◎</b>Instagram</span></div></section>
+    <div class="workspace">
+      <section class="editor" aria-labelledby="new-title">
+        <div class="section-heading"><h2 id="new-title">New download</h2><span class="step-note">LINK → CUT → SAVE</span></div>
+        <form id="download-form">
+          <label for="url">Video link</label>
+          <div class="link-row"><input id="url" name="url" type="url" required placeholder="Paste a YouTube, TikTok, or Instagram link" autocomplete="off"><button type="button" class="button secondary" id="inspect">Check link <span aria-hidden="true">↗</span></button></div>
+          <p class="field-hint">Use a link to a single video, Short, reel, or post.</p>
+          <div class="notice" id="notice" role="alert" hidden></div>
+          <div id="preview" class="preview" hidden><div class="preview-image"><img id="thumbnail" alt="" referrerpolicy="no-referrer"><span id="duration"></span></div><div><span class="preview-platform" id="preview-platform"></span><h3 id="preview-title"></h3><p id="preview-creator"></p></div></div>
+          <fieldset class="output-field"><legend>What would you like to save?</legend><div class="mode-grid">
+            <label class="mode-choice"><input type="radio" name="mode" value="video" checked><span class="mode-icon" aria-hidden="true">▸</span><span><strong>Video</strong><small>Picture + sound · MP4</small></span><span class="radio-dot"></span></label>
+            <label class="mode-choice"><input type="radio" name="mode" value="audio"><span class="mode-icon" aria-hidden="true">♫</span><span><strong>Audio only</strong><small>Take the sound with you</small></span><span class="radio-dot"></span></label>
+          </div></fieldset>
+          <div class="settings-row"><div id="quality-field"><label for="quality">Video quality</label><select id="quality"><option value="1080">Up to 1080p · Full HD</option><option value="720">Up to 720p · Smaller file</option><option value="2160">Up to 4K · Ultra HD</option><option value="best">Best available</option></select></div><div id="audio-field" hidden><label for="audio-format">Audio format</label><select id="audio-format"><option value="mp3">MP3 · Widely compatible</option><option value="m4a">M4A · Compact audio</option><option value="wav">WAV · Uncompressed</option></select></div><p id="format-note">Quality depends on the original upload.</p></div>
+          <div class="clip-heading"><div><h3>Just a section?</h3><p>Choose where your download starts and ends.</p></div><label class="switch"><input type="checkbox" id="clip" aria-label="Download only a section"><span></span></label></div>
+          <div class="clip-controls" id="clip-controls" hidden>
+            <div class="timeline" aria-hidden="true"><span class="timeline-handle"></span><span class="timeline-label">YOUR SELECTED MOMENT</span><span class="timeline-handle"></span></div>
+            <div class="time-fields"><div><label for="start">Start time</label><input id="start" type="text" inputmode="decimal" placeholder="00:00" value="00:00"></div><span aria-hidden="true">→</span><div><label for="end">End time</label><input id="end" type="text" inputmode="decimal" placeholder="00:30"></div><output id="clip-length">Set your range</output></div><p class="field-hint">Use MM:SS, HH:MM:SS, or seconds. Example: 01:15 → 01:45.</p>
+          </div>
+          <button type="submit" class="button primary" id="download"><span aria-hidden="true">↓</span><span id="download-label">Download video</span></button>
+          <p class="privacy-note"><span aria-hidden="true">⌂</span> Files stay on this computer. No uploads to a third-party app.</p>
+        </form>
+      </section>
+      <aside class="library" aria-labelledby="library-title"><div class="section-heading"><h2 id="library-title">Your downloads</h2><span class="count" id="job-count">0</span></div><p class="library-description">Your latest saves, all in one place.</p><div id="jobs" aria-live="polite"></div><div class="empty" id="empty"><div class="empty-illustration" aria-hidden="true"><div class="paper back"></div><div class="paper front">▶<span></span><span></span></div><b>↓</b></div><h3>A little empty. For now.</h3><p>Paste a link and save something<br>worth coming back to.</p></div><div class="library-footer"><span class="folder-icon" aria-hidden="true">▱</span><div><strong>Saved locally</strong><p id="save-folder">ClipShelf / downloads</p></div></div></aside>
+    </div>
+    <footer class="page-footer"><p>Made for the moments you want to keep.</p><p>Download content you own or have permission to save.</p></footer>
+    <details class="help"><summary>Help & supported links</summary><div><p><strong>YouTube:</strong> videos and Shorts. <strong>TikTok:</strong> individual videos, including audio extraction. <strong>Instagram:</strong> single videos and Reels.</p><p>Public links work where the platform permits access. Private, login-required, DRM-protected content, live streams, playlists, and multi-item posts are not supported. If a link stops working, close the app and run <strong>Update ClipShelf.cmd</strong>.</p><p>Clips request only the selected time range. Some platforms may transfer extra data to produce the clip. Video clips are re-encoded for cleaner cuts and can take longer. Source quality limits the available output; WAV does not restore lost audio quality.</p><p>Keep the launcher window open during downloads. Use <strong>Save file</strong> for a browser copy; the original is already in the local downloads folder.</p></div></details>
+  </main>
+</body>
+</html>
