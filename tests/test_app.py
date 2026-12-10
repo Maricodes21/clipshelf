@@ -13,8 +13,28 @@ os.environ['CLIPSHELF_DATA'] = str(Path(TEST_DIR.name) / 'data')
 os.environ['CLIPSHELF_DOWNLOADS'] = str(Path(TEST_DIR.name) / 'downloads')
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import app
+from spotify import rank_matches
+
+SPOTIFY_TRACK = 'https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT'
+YOUTUBE_MATCH = 'https://www.youtube.com/watch?v=-aIiQj79b6Q'
 
 class ValidationTests(unittest.TestCase):
+    def test_spotify_tracks_are_canonicalized_and_ranked(self):
+        self.assertEqual(app.validate_url(SPOTIFY_TRACK.replace('/track/', '/intl-en/track/') + '?si=share'), (SPOTIFY_TRACK, 'Spotify'))
+        with self.assertRaises(ValueError):
+            app.validate_url(SPOTIFY_TRACK.replace('/track/', '/playlist/'))
+        track = dict(title='Sample Song', creator='The Artist', duration=200)
+        def entry(video_id, title, channel, duration):
+            return dict(id=video_id, title=title, channel=channel, duration=duration)
+        results = rank_matches(track, [
+            entry('aaaaaaaaaaa', 'The Artist - Sample Song', 'Other channel', 200),
+            entry('bbbbbbbbbbb', 'Sample Song', 'The Artist - Topic', 200),
+            entry('ccccccccccc', 'The Artist - Sample Song (Cover)', 'Other channel', 200),
+            entry('ddddddddddd', 'Sample Song', 'Another Artist', 200),
+            entry('eeeeeeeeeee', 'Sample Song', 'The Artist', 360),
+        ])
+        self.assertEqual([m['url'].split('=')[1] for m in results], ['bbbbbbbbbbb', 'aaaaaaaaaaa'])
+
     def test_supported_hosts_and_short_links(self):
         for url, expected in [('https://youtu.be/abc','YouTube'), ('https://m.youtube.com/shorts/abc','YouTube'), ('https://vm.tiktok.com/abc','TikTok'), ('https://www.instagram.com/reel/abc/','Instagram')]:
             self.assertEqual(app.validate_url(url)[1], expected)
@@ -59,6 +79,27 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.client.get('/api/status',base_url='http://attacker.example').status_code,403)
         self.assertEqual(self.client.post('/api/jobs',base_url=self.base,json={}).status_code,403)
         self.assertEqual(self.client.get('/api/status',base_url=self.base).status_code,200)
+
+    def test_spotify_download_uses_reviewed_source_and_retry_keeps_it(self):
+        track = dict(title='Song', creator='Artist', duration=214, thumbnail=None)
+        match = dict(url=YOUTUBE_MATCH, title='Song', creator='Artist', duration=214)
+        payload = dict(url=SPOTIFY_TRACK, mode='video', clip=True, audio_format='m4a')
+        def post(path, body):
+            return self.client.post(path, base_url=self.base, headers=self.headers, json=body)
+        with patch.object(app, 'read_track', return_value=track), patch.object(app, 'find_matches', return_value=[match]), patch.object(app.queue, 'submit'), patch.object(app, 'ffmpeg_dir', return_value='bin'):
+            self.assertEqual(post('/api/inspect', {'url': SPOTIFY_TRACK}).json['matches'], [match])
+            self.assertEqual(post('/api/jobs', payload).status_code, 400)
+            self.assertEqual(post('/api/jobs', {**payload, 'source_url': 'https://youtu.be/unreviewed'}).status_code, 400)
+            response = post('/api/jobs', {**payload, 'source_url': YOUTUBE_MATCH})
+            self.assertEqual(response.status_code, 202)
+            job = response.json
+            self.assertEqual((job['mode'], job['clip'], job['audio_format']), ('audio', False, 'm4a'))
+            self.assertEqual(app.download_command(job, Path(TEST_DIR.name))[-1], YOUTUBE_MATCH)
+            post(f"/api/jobs/{job['id']}/cancel", {})
+            app.spotify_matches.clear()
+            retry = post('/api/jobs', {**payload, 'retry_id': job['id']})
+            self.assertEqual(retry.status_code, 202)
+            self.assertEqual(retry.json['source_url'], YOUTUBE_MATCH)
 
     def test_metadata_and_error(self):
         with patch.object(app,'inspect_media',return_value={'title':'Sample','duration':20}):

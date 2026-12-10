@@ -19,6 +19,7 @@ import uuid
 import webbrowser
 
 from flask import Flask, abort, jsonify, request, send_file
+from spotify import find_matches, read_track
 
 ROOT = Path(__file__).resolve().parent
 DATA = Path(os.environ.get('CLIPSHELF_DATA', ROOT / 'data'))
@@ -35,6 +36,7 @@ probes = threading.BoundedSemaphore(2)
 jobs = {}
 processes = {}
 metadata_cache = {}
+spotify_matches = {}
 TERMINAL = {'complete', 'failed', 'cancelled'}
 CREATE_FLAGS = subprocess.CREATE_NO_WINDOW if sys.platform == 'win32' else 0
 
@@ -63,13 +65,18 @@ def validate_url(value):
     host = (parts.hostname or '').lower()
     if parts.scheme not in ('https', 'http') or parts.username or parts.password or parts.port not in (None, 80, 443):
         raise ValueError('Use an http or https video link.')
+    if host == 'open.spotify.com':
+        match = re.fullmatch(r'/(?:intl-[a-zA-Z-]+/)?track/([A-Za-z0-9]{22})/?', parts.path)
+        if not match:
+            raise ValueError('Paste a Spotify song link using Share → Copy song link.')
+        return f'https://open.spotify.com/track/{match[1]}', 'Spotify'
     platforms = {'youtube.com': 'YouTube', 'youtu.be': 'YouTube', 'tiktok.com': 'TikTok', 'instagram.com': 'Instagram'}
     for domain, label in platforms.items():
         if host == domain or host.endswith('.' + domain):
             if not parts.path or parts.path == '/':
                 raise ValueError('Paste a link to an individual video, reel, or post.')
             return urlunsplit(('https', parts.netloc, parts.path, parts.query, '')), label
-    raise ValueError('This app accepts YouTube, TikTok, and Instagram links.')
+    raise ValueError('Paste a YouTube, TikTok, Instagram, or Spotify link.')
 
 def timestamp(value):
     if value is None or str(value).strip() == '':
@@ -97,6 +104,8 @@ def validate_options(body):
     clip = body.get('clip', False)
     if not isinstance(clip, bool):
         raise ValueError('Invalid clip selection.')
+    if platform == 'Spotify':
+        mode, clip = 'audio', False
     start = timestamp(body.get('start')) if clip else None
     end = timestamp(body.get('end')) if clip else None
     if clip:
@@ -188,7 +197,7 @@ def download_command(job, folder):
         cmd += ['-f', fmt, '--merge-output-format', 'mp4', '--recode-video', 'mp4']
     if job['clip']:
         cmd += ['--download-sections', f"*{job['start']}-{job['end']}", '--force-keyframes-at-cuts']
-    return cmd + ['--', job['url']]
+    return cmd + ['--', job.get('source_url') or job['url']]
 
 def update_job(job_id, **fields):
     with lock:
@@ -219,13 +228,13 @@ def run_job(job_id):
                 return
             update_job(job_id, status='downloading', message='Connecting to the platform…', progress=None)
         folder.mkdir(exist_ok=True)
-        info = inspect_media(job['url'], job_id)
+        info = inspect_media(job.get('source_url') or job['url'], job_id)
         with lock:
             if jobs[job_id]['status'] == 'cancelled':
                 return
         if job['clip'] and info['duration'] is not None and job['end'] > info['duration']:
             raise ValueError(f"The end timestamp exceeds this video's length ({info['duration']:g} seconds).")
-        update_job(job_id, title=info['title'], message='Starting download…')
+        update_job(job_id, title=job['title'] if job.get('source_url') else info['title'], message='Starting download…')
         proc = subprocess.Popen(download_command(job, folder), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace', creationflags=CREATE_FLAGS, start_new_session=sys.platform != 'win32')
         with lock:
             processes[job_id] = proc
@@ -325,7 +334,18 @@ def inspect_route():
         if not isinstance(body, dict):
             raise ValueError('Send a video link.')
         url, platform = validate_url(body.get('url'))
-        info = inspect_media(url)
+        if platform == 'Spotify':
+            info = read_track(url)
+            try:
+                info['matches'] = find_matches(info, base_command(), CREATE_FLAGS)
+            except ValueError as exc:
+                info.update(matches=[], match_error=str(exc))
+            with lock:
+                if len(spotify_matches) >= 64:
+                    spotify_matches.pop(next(iter(spotify_matches)))
+                spotify_matches[url] = (time.monotonic(), info)
+        else:
+            info = inspect_media(url)
         return jsonify(**info, url=url, platform=platform)
     except ValueError as exc:
         return jsonify(error=str(exc)), 400
@@ -351,6 +371,19 @@ def create_job():
                 return jsonify(error='The queue is full. Wait for a download to finish.'), 429
             job_id = uuid.uuid4().hex
             title = str(body.get('title') or options['platform'] + ' download')[:300]
+            if options['platform'] == 'Spotify':
+                retry_id = body.get('retry_id')
+                previous = jobs.get(retry_id) if isinstance(retry_id, str) else None
+                if previous and previous['status'] in ('failed', 'cancelled') and previous['url'] == options['url'] and previous.get('source_url'):
+                    options['source_url'] = previous['source_url']
+                    title = previous['title']
+                else:
+                    cached = spotify_matches.get(options['url'])
+                    source = body.get('source_url')
+                    if not cached or time.monotonic() - cached[0] > 600 or not any(source == item['url'] for item in cached[1]['matches']):
+                        raise ValueError('Check the Spotify link and choose a YouTube match before downloading.')
+                    options['source_url'] = source
+                    title = f"{cached[1]['creator']} — {cached[1]['title']}"[:300]
             job = dict(id=job_id, **options, title=title, status='queued', message='Waiting in queue…', progress=None, created=datetime.now(timezone.utc).isoformat())
             jobs[job_id] = job
             save_jobs()

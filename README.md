@@ -29,6 +29,12 @@ Quality targets your selected maximum when the platform reports a resolution. St
 
 ## Access and troubleshooting
 
+### Spotify tracks
+
+In Spotify, choose **Share → Copy song link** and paste the link into ClipShelf. Click **Find matching audio** to identify the track and search YouTube. Choose a result and use **Listen to selected source on YouTube** to check the recording before downloading it in MP3, M4A, or WAV. If no close match appears, you can paste a known YouTube link into ClipShelf directly.
+
+ClipShelf reads public track metadata from the Spotify link and searches YouTube using the artist and title. The audio comes from the selected YouTube upload. Search results can differ from the Spotify release, so verify the version and your permission to download it. Spotify support is for individual songs and full-length audio.
+
 Only download content you own or have permission to save. Public videos can still be blocked by a platform, region, rate limit, or sign-in requirement. The app does not import browser cookies or bypass login, DRM, or other access controls. Live streams, playlists, and multi-item posts are rejected. TikTok audio means the audio track of a linked video, not a sound-library page.
 
 - **Link stopped working:** close the app and run **Update ClipShelf.cmd**, then retry. Platform compatibility relies on yt-dlp and can change.

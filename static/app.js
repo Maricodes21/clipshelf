@@ -2,6 +2,10 @@
 const $ = id => document.getElementById(id);
 let token = '', metadata = null, lastJobs = '', connected = false, busy = false;
 const terminal = new Set(['complete', 'failed', 'cancelled']);
+function isSpotifyLink() {
+  try { return new URL($('url').value.trim()).hostname === 'open.spotify.com'; }
+  catch { return false; }
+}
 function message(text, success = false) { $('notice').textContent = text; $('notice').className = success ? 'notice success' : 'notice'; $('notice').hidden = !text; }
 async function api(path, body) {
   const response = await fetch(path, body === undefined ? {} : {method:'POST', headers:{'Content-Type':'application/json', 'X-ClipShelf-Token':token}, body:JSON.stringify(body)});
@@ -27,11 +31,37 @@ function updateRange() {
   $('clip-length').textContent = Number.isFinite(end - start) && end > start ? `${durationText(end - start)} selected` : 'Set your range';
 }
 function updateMode() {
-  const audio = document.querySelector('[name=mode]:checked').value === 'audio';
+  const spotify = isSpotifyLink();
+  const audio = spotify || document.querySelector('[name=mode]:checked').value === 'audio';
+  document.querySelector('.output-field').hidden = spotify;
+  document.querySelector('.clip-heading').hidden = spotify;
+  $('clip-controls').hidden = spotify || !$('clip').checked;
+  $('end').required = !spotify && $('clip').checked;
   $('audio-field').hidden = !audio; $('quality-field').hidden = audio;
-  $('format-note').textContent = audio ? 'Audio is extracted from the linked video.' : 'Quality depends on the original upload.';
-  $('download-label').textContent = `Download ${$('clip').checked ? 'clip' : audio ? 'audio' : 'video'}`;
+  $('format-note').textContent = spotify ? 'Audio comes from the YouTube upload you choose.' : audio ? 'Audio is extracted from the linked video.' : 'Quality depends on the original upload.';
+  $('download-label').textContent = spotify && !metadata?.matches?.length ? 'Find matching audio' : `Download ${!spotify && $('clip').checked ? 'clip' : audio ? 'audio' : 'video'}`;
 }
+function renderSpotifyMatches(info) {
+  const matches = info.matches || [];
+  $('spotify-matches').hidden = false;
+  $('spotify-track').href = info.url;
+  const initial = node('option', '', matches.length ? 'Select a recording…' : 'No close matches found');
+  initial.value = '';
+  $('spotify-source').replaceChildren(initial);
+  $('spotify-source').disabled = !matches.length;
+  for (const match of matches) {
+    const option = node('option', '', `${match.title} · ${match.creator || 'YouTube'} · ${durationText(match.duration)}`);
+    option.value = match.url;
+    $('spotify-source').append(option);
+  }
+  $('spotify-result').textContent = info.match_error || (matches.length ? 'Results are ranked by title, artist, and duration. Listen to verify the recording.' : 'Try again or paste a YouTube link to a recording you can download.');
+  $('youtube-source').hidden = true;
+}
+$('spotify-source').addEventListener('change', () => {
+  const source = $('spotify-source').value;
+  $('youtube-source').hidden = !source;
+  if (source) $('youtube-source').href = source;
+});
 function node(tag, className, text) { const el = document.createElement(tag); if(className) el.className = className; if(text !== undefined) el.textContent = text; return el; }
 function renderJobs(jobs) {
   const serialized = JSON.stringify(jobs);
@@ -49,7 +79,7 @@ function renderJobs(jobs) {
     const fresh = node('article', `job ${job.status}`); fresh.dataset.id = job.id; fresh.dataset.signature = signature;
     fresh.append(node('h3','job-title',job.filename || job.title));
     const range = job.clip ? ` · ${durationText(job.start)}–${durationText(job.end)}` : ' · Full length';
-    fresh.append(node('p','job-meta', `${job.platform} · ${job.mode === 'audio' ? job.audio_format.toUpperCase() : 'MP4'}${range}`));
+    fresh.append(node('p','job-meta', `${job.source_url ? 'Spotify → YouTube' : job.platform} · ${job.mode === 'audio' ? job.audio_format.toUpperCase() : 'MP4'}${range}`));
     const status = node('div','job-status'); status.append(node('span','job-message',job.message));
     if(job.progress !== null && !terminal.has(job.status)) status.append(node('span','size',`${Math.round(job.progress)}%`));
     fresh.append(status);
@@ -62,7 +92,7 @@ function renderJobs(jobs) {
     else if(!terminal.has(job.status)) {
       const button = node('button','small-button','Cancel'); button.type='button'; button.addEventListener('click',async()=>{button.disabled=true;try{await api(`/api/jobs/${job.id}/cancel`,{});await poll();}catch(e){message(e.message);button.disabled=false;}}); actions.append(button);
     } else {
-      const button = node('button','small-button','Try again'); button.type='button'; button.addEventListener('click',async()=>{button.disabled=true;try{await api('/api/jobs',job);await poll();}catch(e){message(e.message);button.disabled=false;}}); actions.append(button);
+      const button = node('button','small-button','Try again'); button.type='button'; button.addEventListener('click',async()=>{button.disabled=true;try{await api('/api/jobs',{...job,retry_id:job.id});await poll();}catch(e){message(e.message);button.disabled=false;}}); actions.append(button);
     }
     fresh.append(actions);
     if(item) item.replaceWith(fresh); else $('jobs').prepend(fresh);
@@ -84,7 +114,7 @@ async function poll() {
     connected = false; $('connection').lastChild.textContent = 'Disconnected · keep the launcher open';
   }
 }
-$('url').addEventListener('input',()=>{ metadata=null; $('preview').hidden=true; message(''); });
+$('url').addEventListener('input',()=>{ metadata=null; $('preview').hidden=true; $('spotify-matches').hidden=true; $('spotify-source').replaceChildren(); message(''); updateMode(); });
 $('inspect').addEventListener('click',async()=>{
   if(!$('url').reportValidity() || busy) return;
   busy=true; $('inspect').disabled=true; $('inspect').textContent='Checking…'; message('');
@@ -97,8 +127,10 @@ $('inspect').addEventListener('click',async()=>{
     $('preview').hidden=false; $('preview-title').textContent=info.title; $('preview-creator').textContent=info.creator;
     $('preview-platform').textContent=info.platform; $('duration').textContent=durationText(info.duration);
     $('thumbnail').hidden=!info.thumbnail; $('thumbnail').src=info.thumbnail && info.thumbnail.startsWith('https://') ? info.thumbnail : '';
-    if(info.duration && !$('end').value) {$('end').value=durationText(Math.min(30,Math.floor(info.duration)));updateRange();}
-  } catch(e) { message(e.message); }
+    if (info.platform === 'Spotify') renderSpotifyMatches(info);
+    else if(info.duration && !$('end').value) {$('end').value=durationText(Math.min(30,Math.floor(info.duration)));updateRange();}
+    updateMode();
+  } catch(e) { if ($('url').value.trim() === url) message(e.message); }
   finally {busy=false;$('inspect').disabled=false;$('inspect').textContent='Check link ↗';}
 });
 $('thumbnail').addEventListener('error',()=>{$('thumbnail').hidden=true;});
@@ -108,15 +140,18 @@ $('clip').addEventListener('change',()=>{$('clip-controls').hidden=!$('clip').ch
 $('download-form').addEventListener('submit',async event=>{
   event.preventDefault(); message('');
   if(!connected) {message('Open Start ClipShelf to connect to the local app.');return;}
-  if($('clip').checked) {
+  const spotify = isSpotifyLink();
+  if (spotify && !metadata?.matches?.length) { $('inspect').click(); return; }
+  if (spotify && !$('spotify-source').value) { message('Choose a YouTube recording to download.'); $('spotify-source').focus(); return; }
+  if(!spotify && $('clip').checked) {
     const start=timeValue($('start').value || '0'), end=timeValue($('end').value);
     if(!Number.isFinite(start) || !Number.isFinite(end) || end<=start) {message('Enter valid timestamps with an end time later than the start.');return;}
     if(metadata?.duration && end>metadata.duration) {message(`End time exceeds the video length (${durationText(metadata.duration)}).`);return;}
   }
   $('download').disabled=true;
   try {
-    await api('/api/jobs',{url:$('url').value.trim(),title:metadata?.title,mode:document.querySelector('[name=mode]:checked').value,quality:$('quality').value,audio_format:$('audio-format').value,clip:$('clip').checked,start:$('start').value,end:$('end').value});
+    await api('/api/jobs',{url:$('url').value.trim(),title:metadata?.title,mode:spotify ? 'audio' : document.querySelector('[name=mode]:checked').value,quality:$('quality').value,audio_format:$('audio-format').value,clip:!spotify && $('clip').checked,start:$('start').value,end:$('end').value,source_url:spotify ? $('spotify-source').value : undefined});
     message('Added to your downloads. You can paste another link while it runs.',true); await poll();
   }catch(e){message(e.message);}finally{$('download').disabled=false;}
 });
-poll(); setInterval(poll,1500);
+updateMode(); poll(); setInterval(poll,1500);
