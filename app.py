@@ -126,7 +126,7 @@ def ffmpeg_dir():
     return str(Path(shutil.which('ffmpeg')).parent) if shutil.which('ffmpeg') and shutil.which('ffprobe') else None
 
 def base_command():
-    cmd = [sys.executable, '-m', 'yt_dlp', '--ignore-config', '--no-playlist', '--no-colors', '--no-warnings', '--socket-timeout', '25', '--retries', '3', '--fragment-retries', '3']
+    cmd = [sys.executable, '-m', 'yt_dlp', '--ignore-config', '--encoding', 'utf-8', '--no-playlist', '--no-colors', '--no-warnings', '--socket-timeout', '25', '--retries', '3', '--fragment-retries', '3']
     if shutil.which('node'):
         cmd += ['--js-runtimes', 'node']
     if ffmpeg_dir():
@@ -146,8 +146,7 @@ def nice_error(raw):
     if 'timed out' in lower or 'timeout' in lower:
         return 'The platform took too long to respond. Check your connection and try again.'
     lines = [line for line in raw.splitlines() if 'ERROR:' in line]
-    message = (lines[-1] if lines else raw.strip())[-700:]
-    return message or 'Download failed. Run Update ClipShelf and try again.'
+    return lines[-1][-700:] if lines else 'Download failed. Check the job’s download.log for details and try again.'
 
 def inspect_media(url, job_id=None):
     with lock:
@@ -188,7 +187,7 @@ def inspect_media(url, job_id=None):
     return result
 
 def download_command(job, folder):
-    cmd = base_command() + ['--newline', '--no-quiet', '--progress', '--progress-delta', '0.5', '--no-simulate', '--windows-filenames', '--trim-filenames', '140', '-o', str(folder / '%(title).100s [%(id)s].%(ext)s'), '--print', 'after_move:CLIPSHELF_FILE:%(filepath)s', '--progress-template', 'download:CLIPSHELF_PROGRESS:%(progress._percent_str)s']
+    cmd = base_command() + ['--newline', '--no-quiet', '--progress', '--progress-delta', '0.5', '--no-simulate', '--windows-filenames', '--trim-filenames', '140', '-o', str(folder / '%(title).100s [%(id)s].%(ext)s'), '--print', 'after_move:CLIPSHELF_FILE:%(filepath)j', '--progress-template', 'download:CLIPSHELF_PROGRESS:%(progress._percent_str)s']
     if job['mode'] == 'audio':
         cmd += ['-f', 'bestaudio/best', '-x', '--audio-format', job['audio_format'], '--audio-quality', '192K']
     else:
@@ -220,6 +219,7 @@ def run_job(job_id):
     folder = DOWNLOADS / job_id
     proc = None
     timer = None
+    preserve_output = False
     timed_out = threading.Event()
     try:
         with lock:
@@ -257,7 +257,10 @@ def run_job(job_id):
                     if jobs[job_id]['status'] == 'cancelled':
                         continue
                     if line.startswith('CLIPSHELF_FILE:'):
-                        final_path = Path(line.split(':', 1)[1].strip()).resolve()
+                        try:
+                            final_path = Path(json.loads(line.split(':', 1)[1])).resolve()
+                        except (ValueError, TypeError, OSError):
+                            final_path = None
                     elif line.startswith('CLIPSHELF_PROGRESS:'):
                         match = re.search(r'(\d+(?:\.\d+)?)%', line)
                         progress = min(100, float(match[1])) if match else None
@@ -270,8 +273,11 @@ def run_job(job_id):
                 return
             if timed_out.is_set():
                 raise ValueError('Download exceeded the two-hour limit. Try a shorter clip.')
-            if code or final_path is None or not final_path.is_file() or not final_path.is_relative_to(folder.resolve()):
+            if code:
                 raise ValueError(nice_error(''.join(tail)))
+            preserve_output = True
+            if final_path is None or not final_path.is_relative_to(folder.resolve()) or not final_path.is_file():
+                raise ValueError('The download finished, but ClipShelf could not locate the file. Check this job’s folder under Downloads.')
             update_job(job_id, status='complete', message='Ready to save', progress=100, filename=final_path.name, size=final_path.stat().st_size)
     except Exception as exc:
         with lock:
@@ -285,7 +291,7 @@ def run_job(job_id):
         with lock:
             processes.pop(job_id, None)
             status = jobs[job_id]['status']
-        if status in ('failed', 'cancelled') and folder.exists():
+        if status in ('failed', 'cancelled') and not preserve_output and folder.exists():
             # Each job owns only its UUID-named directory under DOWNLOADS.
             for path in folder.iterdir():
                 if path.is_file() and path.name != 'download.log':

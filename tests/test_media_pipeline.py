@@ -30,7 +30,7 @@ class MediaPipelineTests(unittest.TestCase):
         subprocess.run([cls.ffmpeg,'-hide_banner','-loglevel','error','-f','lavfi','-i','testsrc2=size=320x180:rate=25','-f','lavfi','-i','sine=frequency=440:sample_rate=44100','-t','6','-c:v','libx264','-pix_fmt','yuv420p','-c:a','aac','-movflags','+faststart',str(cls.root/'source.mp4')],check=True,creationflags=app.CREATE_FLAGS)
         cls.server = ThreadingHTTPServer(('127.0.0.1',0),partial(QuietHandler,directory=str(cls.root)))
         threading.Thread(target=cls.server.serve_forever,daemon=True).start()
-        info = dict(id='fixture',title='Generated sample',extractor='generic',extractor_key='Generic',webpage_url='http://127.0.0.1',duration=6,formats=[dict(format_id='fixture',url=f'http://127.0.0.1:{cls.server.server_port}/source.mp4',ext='mp4',vcodec='h264',acodec='aac',height=180,width=320)])
+        info = dict(id='fixture',title='日本語 — café',extractor='generic',extractor_key='Generic',webpage_url='http://127.0.0.1',duration=6,formats=[dict(format_id='fixture',url=f'http://127.0.0.1:{cls.server.server_port}/source.mp4',ext='mp4',vcodec='h264',acodec='aac',height=180,width=320)])
         cls.manifest = cls.root/'info.json'
         cls.manifest.write_text(json.dumps(info),encoding='utf-8')
         subprocess.run([cls.ffmpeg,'-hide_banner','-loglevel','error','-i',str(cls.root/'source.mp4'),'-an','-c:v','copy','-movflags','+faststart',str(cls.root/'silent.mp4')],check=True,creationflags=app.CREATE_FLAGS)
@@ -51,12 +51,13 @@ class MediaPipelineTests(unittest.TestCase):
         original = app.download_command
         def local_command(job,folder):
             return original(job,folder)[:-2] + ['--load-info-json',str(self.silent_manifest if silent else self.manifest)]
-        with patch.object(app,'inspect_media',return_value={'title':'Generated sample','duration':6}),patch.object(app,'download_command',side_effect=local_command):
+        with patch.dict(app.os.environ, {'PYTHONIOENCODING': 'cp1252'}), patch.object(app,'inspect_media',return_value={'title':'日本語 — café','duration':6}),patch.object(app,'download_command',side_effect=local_command):
             app.run_job(job_id)
         result = app.jobs[job_id]
         detail = (app.DOWNLOADS/job_id/'download.log').read_text(encoding='utf-8') if (app.DOWNLOADS/job_id/'download.log').exists() else result['message']
         self.assertEqual(result['status'],'complete',detail[-5000:])
         file = app.DOWNLOADS/job_id/result['filename']
+        self.assertIn('日本語 — café', file.name)
         probe = subprocess.run([self.ffprobe,'-v','error','-show_format','-show_streams','-of','json',str(file)],capture_output=True,text=True,check=True,creationflags=app.CREATE_FLAGS)
         media = json.loads(probe.stdout)
         duration = float(media['format']['duration'])
