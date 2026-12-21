@@ -193,10 +193,21 @@ def download_command(job, folder):
     else:
         cap = '' if job['quality'] == 'best' else '[height<=?%s]' % job['quality']
         fmt = f'bv*{cap}[ext=mp4]+ba[ext=m4a]/b{cap}[ext=mp4]/bv*{cap}+ba/b{cap}/bv{cap}[ext=mp4]/bv{cap}'
-        cmd += ['-f', fmt, '--merge-output-format', 'mp4', '--recode-video', 'mp4']
+        cmd += ['-f', fmt, '--merge-output-format', 'mkv']
     if job['clip']:
         cmd += ['--download-sections', f"*{job['start']}-{job['end']}", '--force-keyframes-at-cuts']
     return cmd + ['--', job.get('source_url') or job['url']]
+
+def premiere_command(source, target):
+    ffmpeg = Path(ffmpeg_dir()) / ('ffmpeg.exe' if sys.platform == 'win32' else 'ffmpeg')
+    return [
+        str(ffmpeg), '-nostdin', '-hide_banner', '-loglevel', 'error',
+        '-i', str(source), '-map', '0:V:0', '-map', '0:a:0?',
+        '-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2', '-fps_mode', 'cfr',
+        '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p',
+        '-c:a', 'aac', '-profile:a', 'aac_low', '-b:a', '192k', '-ar', '48000', '-ac', '2',
+        '-movflags', '+faststart', '-n', str(target),
+    ]
 
 def update_job(job_id, **fields):
     with lock:
@@ -267,6 +278,7 @@ def run_job(job_id):
                         jobs[job_id].update(progress=progress, message='Downloading clip…' if job['clip'] else 'Downloading media…')
                     elif any(s in line for s in ('[Merger]', '[ExtractAudio]', '[VideoConvertor]', '[Fixup')):
                         update_job(job_id, status='processing', message='Preparing your file…', progress=None)
+        proc.stdout.close()
         code = proc.wait()
         with lock:
             if jobs[job_id]['status'] == 'cancelled':
@@ -278,6 +290,41 @@ def run_job(job_id):
             preserve_output = True
             if final_path is None or not final_path.is_relative_to(folder.resolve()) or not final_path.is_file():
                 raise ValueError('The download finished, but ClipShelf could not locate the file. Check this job’s folder under Downloads.')
+            if job['mode'] == 'video':
+                update_job(job_id, status='processing', message='Encoding a Premiere-compatible MP4…', progress=None)
+        if job['mode'] == 'video':
+            temporary = final_path.with_name(f'{uuid.uuid4().hex}.encoding.mp4')
+            target = final_path.with_suffix('.mp4')
+            try:
+                with lock:
+                    if jobs[job_id]['status'] == 'cancelled':
+                        return
+                    proc = subprocess.Popen(premiere_command(final_path, temporary), stdin=subprocess.DEVNULL,
+                                            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
+                                            encoding='utf-8', errors='replace', creationflags=CREATE_FLAGS,
+                                            start_new_session=sys.platform != 'win32')
+                    processes[job_id] = proc
+                    if timed_out.is_set():
+                        kill_process(proc)
+                _, errors = proc.communicate()
+                with lock:
+                    if jobs[job_id]['status'] == 'cancelled':
+                        return
+                    if timed_out.is_set():
+                        raise ValueError('The download and conversion exceeded the two-hour limit. Try a shorter clip.')
+                    if proc.returncode or not temporary.is_file():
+                        with (folder / 'download.log').open('a', encoding='utf-8') as log:
+                            log.write(errors)
+                        raise ValueError('Could not encode the Premiere-compatible MP4. The source file is in the job folder.')
+                    temporary.replace(target)
+                    if final_path != target:
+                        final_path.unlink(missing_ok=True)
+                    final_path = target
+            finally:
+                temporary.unlink(missing_ok=True)
+        with lock:
+            if jobs[job_id]['status'] == 'cancelled':
+                return
             update_job(job_id, status='complete', message='Ready to save', progress=100, filename=final_path.name, size=final_path.stat().st_size)
     except Exception as exc:
         with lock:

@@ -38,7 +38,7 @@ function updateMode() {
   $('clip-controls').hidden = spotify || !$('clip').checked;
   $('end').required = !spotify && $('clip').checked;
   $('audio-field').hidden = !audio; $('quality-field').hidden = audio;
-  $('format-note').textContent = spotify ? 'Audio comes from the YouTube upload you choose.' : audio ? 'Audio is extracted from the linked video.' : 'Quality depends on the original upload.';
+  $('format-note').textContent = spotify ? 'Audio comes from the YouTube upload you choose.' : audio ? 'Audio is extracted from the linked video.' : 'H.264 MP4 for Premiere Pro and other editors.';
   $('download-label').textContent = spotify && !metadata?.matches?.length ? 'Find matching audio' : `Download ${!spotify && $('clip').checked ? 'clip' : audio ? 'audio' : 'video'}`;
 }
 function renderSpotifyMatches(info) {

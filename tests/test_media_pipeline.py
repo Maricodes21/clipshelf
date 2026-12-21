@@ -65,6 +65,13 @@ class MediaPipelineTests(unittest.TestCase):
         kinds = [s['codec_type'] for s in media['streams']]
         self.assertEqual('audio' in kinds,not silent)
         self.assertEqual('video' in kinds,mode=='video')
+        if mode == 'video':
+            stream = next(s for s in media['streams'] if s['codec_type'] == 'video')
+            self.assertEqual((stream['codec_name'], stream['pix_fmt']), ('h264', 'yuv420p'))
+            self.assertEqual(stream['avg_frame_rate'], stream['r_frame_rate'])
+            if not silent:
+                audio = next(s for s in media['streams'] if s['codec_type'] == 'audio')
+                self.assertEqual((audio['codec_name'], audio['sample_rate']), ('aac', '48000'))
         self.assertEqual(file.suffix,'.mp4' if mode=='video' else '.'+audio_format)
 
     def test_full_video(self): self.execute('video',False)

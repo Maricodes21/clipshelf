@@ -64,7 +64,7 @@ class ValidationTests(unittest.TestCase):
         self.assertIn('*10.0-20.0',cmd)
         self.assertIn('--force-keyframes-at-cuts',cmd)
         self.assertEqual(cmd[-2:],['--',video['url']])
-        self.assertIn('--recode-video',cmd)
+        self.assertIn('--merge-output-format',cmd)
         audio = app.download_command({**video,'mode':'audio','audio_format':'mp3'},Path(TEST_DIR.name))
         self.assertIn('-x',audio)
         self.assertEqual(audio[audio.index('--audio-format')+1],'mp3')

@@ -25,7 +25,7 @@ First launch installs Python packages in `.venv` and downloads FFmpeg/FFprobe in
 5. Click **Download**. Progress appears in **Your downloads**. Jobs run one at a time; up to 20 can be queued. Cancel or retry a job from its row.
 6. Finished files are already saved inside `downloads/<job-id>/`. **Save file** also downloads a copy through your browser. History survives restarts.
 
-Quality targets your selected maximum when the platform reports a resolution. Streams with unknown resolution remain eligible. The app never upscales. MP4 is a container: playback support also depends on the source codec and your player. Audio conversion does not improve source quality. Clips request a time range through yt-dlp/FFmpeg; platform behavior may require transferring more than the selected segment. Video clips are re-encoded for cleaner cuts and can take longer. Progress can restart when separate video/audio streams download; conversion may not report a percentage.
+Quality targets your selected maximum when the platform reports a resolution. Streams with unknown resolution remain eligible. ClipShelf encodes video downloads as H.264 MP4 with a constant frame rate and AAC audio when present, for import into editors such as Premiere Pro. This encoding step can take longer for high-resolution videos. Clip downloads request a time range through yt-dlp and FFmpeg. Some platforms may transfer more data than the selected range. Progress can restart when downloading separate streams, and encoding may run without a percentage.
 
 ## Access and troubleshooting
 
