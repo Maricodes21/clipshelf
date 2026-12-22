@@ -15,6 +15,9 @@ app.before_request_funcs[None].remove(core.protect_local_app)
 
 @app.before_request
 def private_access():
+    # Public branding only: iOS may fetch home-screen icons without credentials.
+    if request.method in ('GET', 'HEAD') and request.path in ('/static/manifest.webmanifest','/static/icon-180.png','/static/icon-192.png','/static/icon-512.png'):
+        return None
     auth = request.authorization
     valid = auth is not None and auth.type == 'basic' and hmac.compare_digest(
         (auth.username or '').encode(), b'clipshelf') and hmac.compare_digest(
@@ -78,6 +81,7 @@ core.premiere_command = hosted_encode
 
 def hosted_index():
     html = (core.ROOT/'static'/'index.html').read_text(encoding='utf-8')
+    html = html.replace('</head>', '<link rel="manifest" href="/static/manifest.webmanifest"><link rel="apple-touch-icon" sizes="180x180" href="/static/icon-180.png"><meta name="apple-mobile-web-app-title" content="ClipShelf"><meta name="apple-mobile-web-app-capable" content="yes"></head>')
     html = html.replace('>LOCAL<','>CLOUD<')
     html = html.replace('<option value="2160">Up to 4K · Ultra HD</option><option value="best">Best available</option>','')
     html = html.replace('Files stay on this computer. No uploads to a third-party app.', 'Private cloud preview. Save files to your iPhone before the server sleeps; history and outputs may reset.')
@@ -89,6 +93,8 @@ def hosted_index():
 app.view_functions['index'] = hosted_index
 original_static = app.view_functions['static']
 def hosted_static(filename):
+    if filename == 'manifest.webmanifest':
+        return app.send_static_file(filename)
     if filename == 'app.js':
         code = (core.ROOT/'static'/'app.js').read_text(encoding='utf-8')
         code = code.replace('Running on your computer','Private cloud connected').replace('Disconnected · keep the launcher open','Disconnected · reopen this page').replace('Open Start ClipShelf to connect to the local app.','Refresh the web app to reconnect.').replace('FFmpeg is missing. Close this app and run Start ClipShelf again.','Cloud media tools are unavailable. Please try again later.')
@@ -96,7 +102,7 @@ def hosted_static(filename):
     if filename == 'style.css':
         css = (core.ROOT/'static'/'style.css').read_text(encoding='utf-8')
         return Response(css + '\n@media(max-width:850px){input[type=url],input[type=text],select{font-size:16px!important}}', mimetype='text/css')
-    return original_static(filename)
+    return original_static(filename=filename)
 app.view_functions['static'] = hosted_static
 original_status = app.view_functions['status']
 def hosted_status():
